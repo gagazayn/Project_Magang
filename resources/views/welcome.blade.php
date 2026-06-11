@@ -13,6 +13,8 @@
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/jquery.dataTables.min.css">
     <!-- SweetAlert2 CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
     <!-- Custom CSS -->
     <link rel="stylesheet" href="/css/dashboard.css">
 </head>
@@ -95,6 +97,7 @@
             <div class="summary-card"><div class="skeleton skeleton-card"></div></div>
             <div class="summary-card"><div class="skeleton skeleton-card"></div></div>
             <div class="summary-card"><div class="skeleton skeleton-card"></div></div>
+            <div class="summary-card"><div class="skeleton skeleton-card"></div></div>
         </div>
     </div>
 
@@ -121,12 +124,43 @@
                 <div class="card-value" id="summaryTahun">—</div>
                 <div class="card-label">Rentang Tahun</div>
             </div>
+            <div class="summary-card animate-in delay-5">
+                <div class="card-icon"><i class="bi bi-star-fill"></i></div>
+                <div class="card-value" id="summarySkor">—</div>
+                <div class="card-label">Rata-rata Skor</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SKELETON: MAP -->
+    <div class="skeleton-wrap" id="skeletonMap">
+        <div class="chart-card" style="margin-bottom: 1.5rem;">
+            <div class="skeleton skeleton-text w-50" style="height:20px;margin-bottom:1rem;"></div>
+            <div class="skeleton skeleton-chart" style="height:400px;"></div>
+        </div>
+    </div>
+
+    <!-- CONTENT: PETA UTAMA -->
+    <div class="content-wrap" style="display:none;" id="mainMapWrapper">
+        <div class="chart-card animate-in delay-1-5" style="margin-bottom: 1.5rem; position: relative;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h3 style="margin: 0;"><i class="bi bi-map"></i> Peta Administrasi Kota Semarang</h3>
+                <button id="btnResetMap" class="btn-glass" style="display:none; font-size: 0.8rem; padding: 0.4rem 0.8rem;" onclick="resetMainMap()"><i class="bi bi-arrow-left-circle"></i> Kembali ke Semua Kecamatan</button>
+            </div>
+            <div id="mainDashboardMap" style="height: 450px; border-radius: 12px; border: 1px solid var(--border-glass); position: relative; z-index: 1;"></div>
+            <div class="map-legend" id="mainMapLegend" style="margin-top: 0.8rem; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
+                <div style="display: flex; align-items: center; gap: 0.6rem; font-family: 'Merriweather', serif; font-size: 0.85rem;" id="legendKecamatan">
+                    <span style="display: inline-block; width: 24px; height: 12px; border: 2px solid #d63031; background: rgba(214, 48, 49, 0.1); border-radius: 3px;"></span>
+                    <span>Batas Kecamatan (Klik untuk memunculkan Kelurahan)</span>
+                </div>
+            </div>
         </div>
     </div>
 
     <!-- SKELETON: CHARTS -->
     <div class="skeleton-wrap">
         <div class="charts-grid">
+            <div class="chart-card"><div class="skeleton skeleton-chart"></div></div>
             <div class="chart-card"><div class="skeleton skeleton-chart"></div></div>
             <div class="chart-card"><div class="skeleton skeleton-chart"></div></div>
         </div>
@@ -139,8 +173,12 @@
                 <h3><i class="bi bi-bar-chart"></i> Distribusi Data per Kelompok</h3>
                 <div id="chartBar"></div>
             </div>
+            <div class="chart-card animate-in delay-2-5">
+                <h3><i class="bi bi-bar-chart-steps"></i> Distribusi Skor Kelengkapan</h3>
+                <div id="chartScoring"></div>
+            </div>
             <div class="chart-card animate-in delay-3">
-                <h3><i class="bi bi-graph-up-arrow"></i> Trend Data per Tahun</h3>
+                <h3><i class="bi bi-bar-chart-fill"></i> Trend Data per Tahun</h3>
                 <div id="chartLine"></div>
             </div>
         </div>
@@ -178,6 +216,7 @@
                             <th>Dinas</th>
                             <th>Tahun</th>
                             <th>Nilai</th>
+                            <th>Skor Kelengkapan</th>
                             <th>Satuan</th>
                         </tr>
                     </thead>
@@ -236,6 +275,10 @@
 <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<!-- Leaflet JS -->
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<!-- Turf JS -->
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
 <script src="/js/dashboard.js"></script>
 </body>
 </html>

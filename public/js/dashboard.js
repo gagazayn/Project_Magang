@@ -40,6 +40,7 @@ let dataTable = null;
 let chartBar = null;
 let chartLine = null;
 let drawerChart = null;
+let leafletMap = null;
 let currentFilters = { kelompok: '', dinas: '', tahun: '', search_global: '' };
 
 
@@ -61,6 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initDataTable();
     initCommandPalette();
     initDrawer();
+    initMainMap();
 
     ensureFilterBodyDesktop();
     window.addEventListener('resize', () => {
@@ -292,6 +294,7 @@ function loadSummary() {
             animateCounter('summaryIndikator', data.total_indikator);
             animateCounter('summaryDinas', data.total_dinas);
             animateCounter('summaryData', data.total_data);
+            animateCounter('summarySkor', data.rata_rata_skor, '%');
             document.getElementById('summaryTahun').textContent =
                 data.tahun_min && data.tahun_max
                     ? `${data.tahun_min} - ${data.tahun_max}`
@@ -302,27 +305,34 @@ function loadSummary() {
             document.getElementById('summaryDinas').textContent = '-';
             document.getElementById('summaryData').textContent = '-';
             document.getElementById('summaryTahun').textContent = '-';
+            document.getElementById('summarySkor').textContent = '-';
         });
 }
 
-function animateCounter(id, target) {
+function animateCounter(id, target, suffix = '') {
     const el = document.getElementById(id);
     if (!el || isNaN(target)) { if(el) el.textContent = target || '-'; return; }
     const duration = 800;
-    const start = parseInt(el.textContent.replace(/\D/g,'')) || 0;
+    const start = parseFloat(el.textContent.replace(/[^\d.]/g,'')) || 0;
     const diff = target - start;
     const startTime = performance.now();
 
     function step(now) {
         const progress = Math.min((now - startTime) / duration, 1);
         const ease = 1 - Math.pow(1 - progress, 3);
-        el.textContent = Math.round(start + diff * ease).toLocaleString('id-ID');
+        const currentVal = start + diff * ease;
+        const formatted = (target % 1 === 0) 
+            ? Math.round(currentVal).toLocaleString('id-ID')
+            : currentVal.toFixed(1).replace('.', ',');
+        el.textContent = formatted + suffix;
         if (progress < 1) requestAnimationFrame(step);
     }
     requestAnimationFrame(step);
 }
 
 // ============ CHARTS ============
+let chartScoring = null;
+
 function loadCharts() {
     const params = new URLSearchParams(currentFilters).toString();
     fetch(`/api/chart?${params}`)
@@ -331,6 +341,76 @@ function loadCharts() {
             renderBarChart(data.per_kelompok);
             renderLineChart(data.per_tahun);
         });
+
+    fetch(`/api/scoring-summary?${params}`)
+        .then(r => r.json())
+        .then(data => {
+            renderScoringChart(data.distribution);
+        });
+}
+
+function renderScoringChart(distribution) {
+    if (!distribution) return;
+
+    const categories = ['Sangat Baik (>= 75)', 'Baik (>= 50)', 'Cukup (>= 25)', 'Kurang (< 25)'];
+    const values = [
+        distribution.excellent || 0,
+        distribution.good || 0,
+        distribution.fair || 0,
+        distribution.poor || 0
+    ];
+    const colors = ['#2ed573', '#1e90ff', '#ffa502', '#ff4757'];
+
+    const options = {
+        series: [{
+            name: 'Jumlah Indikator',
+            data: values
+        }],
+        chart: {
+            type: 'bar',
+            height: 280,
+            background: 'transparent',
+            toolbar: { show: false },
+            fontFamily: 'Merriweather'
+        },
+        colors: colors,
+        plotOptions: {
+            bar: {
+                borderRadius: 6,
+                horizontal: true,
+                barHeight: '55%',
+                distributed: true
+            }
+        },
+        dataLabels: {
+            enabled: true,
+            style: { fontSize: '11px', fontWeight: 600 },
+            formatter: v => v.toLocaleString('id-ID')
+        },
+        xaxis: {
+            categories: categories,
+            labels: { style: { colors: '#555', fontSize: '11px' } }
+        },
+        yaxis: {
+            labels: { style: { colors: '#555', fontSize: '11px' } }
+        },
+        grid: {
+            borderColor: 'rgba(255,255,255,0.04)',
+            strokeDashArray: 3
+        },
+        tooltip: {
+            theme: 'dark',
+            style: { fontSize: '12px' },
+            y: {
+                formatter: v => `${v} Indikator`
+            }
+        },
+        legend: { show: false }
+    };
+
+    if (chartScoring) chartScoring.destroy();
+    chartScoring = new ApexCharts(document.getElementById('chartScoring'), options);
+    chartScoring.render();
 }
 
 function renderBarChart(data) {
@@ -360,25 +440,24 @@ function renderBarChart(data) {
 }
 
 function renderLineChart(data) {
-    const categories = data.map(d => d.tahun?.toString());
-    const seriesData = data.map(d => d.total_data);
-    const seriesIndikator = data.map(d => d.total_indikator);
+    const categories = data.map(d => String(d.tahun || ''));
+    const seriesData = data.map(d => Number(d.total_data) || 0);
+    const seriesIndikator = data.map(d => Number(d.total_indikator) || 0);
 
     const options = {
         series: [
             { name: 'Total Data', data: seriesData },
             { name: 'Indikator Aktif', data: seriesIndikator }
         ],
-        chart: { type: 'area', height: 300, background: 'transparent', toolbar: { show: false }, fontFamily: 'Merriweather' },
+        chart: { type: 'bar', height: 300, background: 'transparent', toolbar: { show: false }, fontFamily: 'Merriweather' },
         colors: ['#d63031', '#ff6b6b'],
-        fill: { type: 'gradient', gradient: { shadeIntensity: 1, opacityFrom: 0.4, opacityTo: 0.05, stops: [0, 90, 100] } },
-        stroke: { curve: 'smooth', width: 2.5 },
-        xaxis: { categories, labels: { style: { colors: '#555', fontSize: '11px' } } },
-        yaxis: { labels: { style: { colors: '#555', fontSize: '11px' }, formatter: v => v?.toLocaleString('id-ID') } },
+        plotOptions: { bar: { borderRadius: 4, columnWidth: '60%' } },
+        dataLabels: { enabled: false },
+        xaxis: { categories: categories, type: 'category', labels: { style: { colors: '#555', fontSize: '11px' }, rotate: -45, rotateAlways: categories.length > 15 } },
+        yaxis: { labels: { style: { colors: '#555', fontSize: '11px' }, formatter: v => v != null ? Number(v).toLocaleString('id-ID') : '' } },
         grid: { borderColor: 'rgba(255,255,255,0.04)', strokeDashArray: 3 },
-        tooltip: { theme: 'dark', style: { fontSize: '12px' }, y: { formatter: v => v?.toLocaleString('id-ID') } },
-        legend: { labels: { colors: '#555' }, fontSize: '12px' },
-        markers: { size: 3, hover: { size: 6 } }
+        tooltip: { theme: 'dark', style: { fontSize: '12px' }, y: { formatter: v => v != null ? Number(v).toLocaleString('id-ID') : '' } },
+        legend: { labels: { colors: '#555' }, fontSize: '12px' }
     };
 
     if (chartLine) chartLine.destroy();
@@ -407,6 +486,28 @@ function initDataTable() {
             { data: 'dinas', render: d => d && d.length > 30 ? d.substring(0,30)+'…' : (d || '-') },
             { data: 'tahun', className: 'text-center' },
             { data: 'total', render: d => d != null ? parseFloat(d).toLocaleString('id-ID') : '-', className: 'text-end fw-600' },
+            { 
+                data: 'score', 
+                className: 'text-center', 
+                width: '130px',
+                orderable: false,
+                render: d => {
+                    const score = d != null ? parseFloat(d) : 0;
+                    let colorClass = 'score-poor';
+                    if (score >= 75) colorClass = 'score-excellent';
+                    else if (score >= 50) colorClass = 'score-good';
+                    else if (score >= 25) colorClass = 'score-fair';
+                    
+                    return `
+                        <div class="table-score-wrapper">
+                            <div class="progress-bar-bg">
+                                <div class="progress-bar-fill ${colorClass}" style="width: ${score}%"></div>
+                            </div>
+                            <span class="score-text fw-600">${score}%</span>
+                        </div>
+                    `;
+                } 
+            },
             { data: 'satuan', render: d => d ? `<span class="badge-satuan">${d}</span>` : '-' }
         ],
         pageLength: 15,
@@ -502,41 +603,193 @@ function closeDrawer() {
 function renderDrawerContent(data) {
     const el = data.elemen;
     const history = data.data_history || [];
+    const scoring = data.scoring || {};
     const body = document.getElementById('drawerBody');
 
+    // Generate Metadata Checklist HTML
+    const metaDetails = scoring.metadata?.details || [];
+    const metaScore = scoring.metadata_score || 0;
+    const metaFilled = scoring.metadata?.filled || 0;
+    const metaTotal = scoring.metadata?.total || 0;
+    
+    let metaChecklistHTML = '';
+    metaDetails.forEach(item => {
+        const icon = item.filled 
+            ? '<i class="bi bi-check-circle-fill text-success"></i>' 
+            : '<i class="bi bi-exclamation-circle text-danger"></i>';
+        const classFilled = item.filled ? 'filled' : 'empty';
+        metaChecklistHTML += `
+            <div class="checklist-item ${classFilled}">
+                <span class="checklist-icon">${icon}</span>
+                <span class="checklist-label">${item.label}</span>
+            </div>
+        `;
+    });
+
+    // Generate Data 2021 Checklist HTML
+    const dataDetails = scoring.data?.details || [];
+    const dataScore = scoring.data_score || 0;
+    const dataFilled = scoring.data?.filled || 0;
+    const dataTotal = scoring.data?.total || 0;
+    const hasData = scoring.data?.has_data;
+
+    let dataChecklistHTML = '';
+    if (!hasData) {
+        dataChecklistHTML = `
+            <div class="empty-state-small">
+                <i class="bi bi-database-exclamation text-danger" style="font-size:1.8rem;display:block;margin-bottom:0.4rem;"></i>
+                <p style="font-size:0.75rem;color:var(--text-muted);">Tidak ada data tahun 2021 untuk elemen data ini.</p>
+            </div>
+        `;
+    } else {
+        dataDetails.forEach(item => {
+            const icon = item.filled 
+                ? '<i class="bi bi-check-circle-fill text-success"></i>' 
+                : '<i class="bi bi-exclamation-circle text-danger"></i>';
+            const classFilled = item.filled ? 'filled' : 'empty';
+            const fillText = `${item.filled_count}/${item.total_records} baris`;
+            dataChecklistHTML += `
+                <div class="checklist-item ${classFilled}">
+                    <span class="checklist-icon">${icon}</span>
+                    <span class="checklist-label">${item.label} <span class="checklist-count">(${fillText})</span></span>
+                </div>
+            `;
+        });
+    }
+
+    const totalScore = scoring.total_score || 0;
+    let scoreColorClass = 'badge-poor';
+    if (totalScore >= 75) scoreColorClass = 'badge-excellent';
+    else if (totalScore >= 50) scoreColorClass = 'badge-good';
+    else if (totalScore >= 25) scoreColorClass = 'badge-fair';
+
     body.innerHTML = `
-        <div class="drawer-section">
-            <div class="drawer-section-title"><i class="bi bi-info-circle"></i> Informasi Indikator</div>
-            <div class="drawer-field"><div class="field-label">Nama Indikator</div><div class="field-value" style="font-weight:600;color:#3b82f6;">${el.elemen_data || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Kelompok</div><div class="field-value"><span class="badge-kelompok">${el.kelompok || '-'}</span></div></div>
-            <div class="drawer-field"><div class="field-label">Urusan</div><div class="field-value">${el.urusan || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Dinas</div><div class="field-value">${el.dinas || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Header/Kategori</div><div class="field-value">${el.header || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Satuan</div><div class="field-value"><span class="badge-satuan">${el.satuan || '-'}</span></div></div>
+        <!-- UNIFIED SCORECARD -->
+        <div class="scorecard-wrapper">
+            <div class="scorecard-header">
+                <div class="score-ring-container">
+                    <div class="score-ring-val ${scoreColorClass}">${totalScore}%</div>
+                    <div class="score-ring-label">Skor Kelengkapan</div>
+                </div>
+                <div class="score-breakdown">
+                    <div class="breakdown-item">
+                        <div class="breakdown-label">Metadata (50%)</div>
+                        <div class="breakdown-val">${metaScore}%</div>
+                        <div class="breakdown-bar-bg"><div class="breakdown-bar-fill bg-info" style="width: ${metaScore}%"></div></div>
+                    </div>
+                    <div class="breakdown-item">
+                        <div class="breakdown-label">Data 2021 (50%)</div>
+                        <div class="breakdown-val">${dataScore}%</div>
+                        <div class="breakdown-bar-bg"><div class="breakdown-bar-fill bg-success" style="width: ${dataScore}%"></div></div>
+                    </div>
+                </div>
+            </div>
         </div>
-        <div class="drawer-section">
-            <div class="drawer-section-title"><i class="bi bi-book"></i> Metadata & Sumber Data</div>
-            <div class="drawer-field"><div class="field-label">Definisi</div><div class="field-value">${el.definisi || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
-            <div class="drawer-field"><div class="field-label">Konsep</div><div class="field-value">${el.konsep || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
-            <div class="drawer-field"><div class="field-label">Interpretasi</div><div class="field-value">${el.interpretasi || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
-            <div class="drawer-field"><div class="field-label">Periodesasi Data</div><div class="field-value">${el.periodesasi_data || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Referensi Waktu</div><div class="field-value">${el.referensi_waktu || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Tipe Data</div><div class="field-value">${el.tipe_data || '-'}</div></div>
-            <div class="drawer-field"><div class="field-label">Metode Pengumpulan</div><div class="field-value">${el.metode_pengumpulan || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
-            <div class="drawer-field"><div class="field-label">Referensi Pemilihan</div><div class="field-value">${el.referensi_pemilihan || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
+
+        <!-- DETAILS TAB / ACCORDIONS -->
+        <div class="drawer-tabs">
+            <button class="tab-btn active" onclick="switchDrawerTab('info')"><i class="bi bi-info-circle"></i> Info</button>
+            <button class="tab-btn" onclick="switchDrawerTab('checklist')"><i class="bi bi-clipboard-check"></i> Checklist (${metaFilled + (hasData ? dataFilled : 0)}/${metaTotal + (hasData ? dataTotal : 0)})</button>
+            ${history.length > 0 ? `<button class="tab-btn" onclick="switchDrawerTab('trend')"><i class="bi bi-graph-up"></i> Trend</button>` : ''}
         </div>
-        ${history.length > 0 ? `
-        <div class="drawer-section">
-            <div class="drawer-section-title"><i class="bi bi-graph-up"></i> Trend Data</div>
-            <div class="drawer-chart-area"><div id="drawerChartArea"></div></div>
-        </div>` : ''}
+
+        <!-- TAB CONTENT: INFO -->
+        <div class="tab-content active" id="tab-info">
+            <div class="drawer-section">
+                <div class="drawer-section-title"><i class="bi bi-info-circle"></i> Informasi Indikator</div>
+                <div class="drawer-field"><div class="field-label">Nama Indikator</div><div class="field-value" style="font-weight:600;color:#d63031;">${el.elemen_data || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Kelompok</div><div class="field-value"><span class="badge-kelompok">${el.kelompok || '-'}</span></div></div>
+                <div class="drawer-field"><div class="field-label">Urusan</div><div class="field-value">${el.urusan || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Dinas</div><div class="field-value">${el.dinas || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Header/Kategori</div><div class="field-value">${el.header || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Satuan</div><div class="field-value"><span class="badge-satuan">${el.satuan || '-'}</span></div></div>
+            </div>
+            <div class="drawer-section">
+                <div class="drawer-section-title"><i class="bi bi-book"></i> Metadata & Sumber Data</div>
+                <div class="drawer-field"><div class="field-label">Definisi</div><div class="field-value">${el.definisi || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
+                <div class="drawer-field"><div class="field-label">Konsep</div><div class="field-value">${el.konsep || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
+                <div class="drawer-field"><div class="field-label">Interpretasi</div><div class="field-value">${el.interpretasi || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
+                <div class="drawer-field"><div class="field-label">Periodesasi Data</div><div class="field-value">${el.periodesasi_data || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Referensi Waktu</div><div class="field-value">${el.referensi_waktu || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Tipe Data</div><div class="field-value">${el.tipe_data || '-'}</div></div>
+                <div class="drawer-field"><div class="field-label">Metode Pengumpulan</div><div class="field-value">${el.metode_pengumpulan || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
+                <div class="drawer-field"><div class="field-label">Referensi Pemilihan</div><div class="field-value">${el.referensi_pemilihan || '<em style="color:#64748b">Tidak tersedia</em>'}</div></div>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT: CHECKLIST -->
+        <div class="tab-content" id="tab-checklist">
+            <div class="drawer-section">
+                <div class="drawer-section-title-flex" onclick="toggleChecklistSection('meta-checklist-section')">
+                    <span><i class="bi bi-book"></i> Mandatori Metadata (${metaFilled}/${metaTotal})</span>
+                    <i class="bi bi-chevron-down section-arrow" id="arrow-meta"></i>
+                </div>
+                <div class="checklist-grid" id="meta-checklist-section">
+                    ${metaChecklistHTML}
+                </div>
+            </div>
+            <div class="drawer-section" style="margin-top:1.5rem;">
+                <div class="drawer-section-title-flex" onclick="toggleChecklistSection('data-checklist-section')">
+                    <span><i class="bi bi-database"></i> Mandatori Data 2021 (${dataFilled}/${dataTotal})</span>
+                    <i class="bi bi-chevron-down section-arrow" id="arrow-data"></i>
+                </div>
+                <div class="checklist-grid" id="data-checklist-section">
+                    ${dataChecklistHTML}
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT: TREND -->
+        <div class="tab-content" id="tab-trend">
+            <div class="drawer-section">
+                <div class="drawer-section-title"><i class="bi bi-graph-up"></i> Trend Data</div>
+                <div class="drawer-chart-area"><div id="drawerChartArea"></div></div>
+            </div>
+        </div>
     `;
 
-    if (history.length > 0) renderDrawerChart(history);
+    body.dataset.history = JSON.stringify(history);
+    body.dataset.element = JSON.stringify(el);
+}
+
+// Tab switcher for side sheet drawer
+window.switchDrawerTab = function(tabId) {
+    document.querySelectorAll('.drawer-panel .tab-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.getAttribute('onclick').includes(tabId)) btn.classList.add('active');
+    });
+
+    document.querySelectorAll('.drawer-panel .tab-content').forEach(content => {
+        content.classList.remove('active');
+    });
+
+    const activeContent = document.getElementById(`tab-${tabId}`);
+    if (activeContent) activeContent.classList.add('active');
+
+    if (tabId === 'trend') {
+        const body = document.getElementById('drawerBody');
+        const historyJson = body.dataset.history;
+        if (historyJson) {
+            const history = JSON.parse(historyJson);
+            setTimeout(() => renderDrawerChart(history), 100);
+        }
+    }
+}
+
+// Toggle checklist sub-sections
+window.toggleChecklistSection = function(sectionId) {
+    const el = document.getElementById(sectionId);
+    const arrow = document.getElementById(sectionId === 'meta-checklist-section' ? 'arrow-meta' : 'arrow-data');
+    if (!el) return;
+    const isHidden = el.style.display === 'none';
+    el.style.display = isHidden ? 'grid' : 'none';
+    if (arrow) {
+        arrow.style.transform = isHidden ? 'rotate(-90deg)' : 'rotate(0deg)';
+    }
 }
 
 function renderDrawerChart(history) {
-    const years = history.map(h => h.tahun?.toString());
+    const years = history.map(h => String(h.tahun || ''));
     const totals = history.map(h => parseFloat(h.total) || 0);
     const males = history.map(h => parseFloat(h.laki_laki) || 0);
     const females = history.map(h => parseFloat(h.perempuan) || 0);
@@ -550,15 +803,15 @@ function renderDrawerChart(history) {
 
     const options = {
         series,
-        chart: { type: 'line', height: 220, background: 'transparent', toolbar: { show: false }, fontFamily: 'Inter' },
+        chart: { type: 'bar', height: 220, background: 'transparent', toolbar: { show: false }, fontFamily: 'Inter' },
         colors: ['#d63031', '#ff6b6b', '#e74c3c'],
-        stroke: { curve: 'smooth', width: 2.5 },
-        xaxis: { categories: years, labels: { style: { colors: '#555', fontSize: '10px' } } },
-        yaxis: { labels: { style: { colors: '#555', fontSize: '10px' }, formatter: v => v?.toLocaleString('id-ID') } },
+        plotOptions: { bar: { borderRadius: 3, columnWidth: '55%' } },
+        dataLabels: { enabled: false },
+        xaxis: { categories: years, type: 'category', labels: { style: { colors: '#555', fontSize: '10px' }, rotate: -45, rotateAlways: years.length > 10 } },
+        yaxis: { labels: { style: { colors: '#555', fontSize: '10px' }, formatter: v => v != null ? Number(v).toLocaleString('id-ID') : '' } },
         grid: { borderColor: 'rgba(255,255,255,0.04)' },
-        tooltip: { theme: 'dark' },
-        legend: { labels: { colors: '#555' }, fontSize: '11px' },
-        markers: { size: 3 }
+        tooltip: { theme: 'dark', y: { formatter: v => v != null ? Number(v).toLocaleString('id-ID') : '' } },
+        legend: { labels: { colors: '#555' }, fontSize: '11px' }
     };
 
     if (drawerChart) drawerChart.destroy();
@@ -683,3 +936,178 @@ document.addEventListener('keydown', (e) => {
         closeDrawer();
     }
 });
+
+// ============ MAIN MAP INITIALIZATION & DRILLDOWN ============
+let mainMap = null;
+let kecamatanLayer = null;
+let kelurahanLayer = null;
+let geoKecamatanData = null;
+let geoKelurahanData = null;
+
+function initMainMap() {
+    const mapContainer = document.getElementById('mainDashboardMap');
+    if (!mapContainer) return;
+
+    if (mainMap) {
+        mainMap.remove();
+        mainMap = null;
+    }
+
+    mainMap = L.map('mainDashboardMap', {
+        center: [-7.0051, 110.4381],
+        zoom: 11,
+        minZoom: 10,
+        maxZoom: 16
+    });
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 20
+    }).addTo(mainMap);
+
+    // Load both GeoJSONs
+    Promise.all([
+        fetch('/geojson/semarang_kecamatan.geojson').then(r => r.json()),
+        fetch('/geojson/semarang_kelurahan.geojson').then(r => r.json())
+    ]).then(([kecData, kelData]) => {
+        geoKecamatanData = kecData;
+        geoKelurahanData = kelData;
+        renderKecamatanLayer();
+    });
+}
+
+function renderKecamatanLayer() {
+    if (kelurahanLayer) {
+        mainMap.removeLayer(kelurahanLayer);
+        kelurahanLayer = null;
+    }
+    
+    if (kecamatanLayer) {
+        mainMap.removeLayer(kecamatanLayer);
+    }
+
+    document.getElementById('btnResetMap').style.display = 'none';
+
+    kecamatanLayer = L.geoJSON(geoKecamatanData, {
+        style: {
+            color: '#d63031',
+            weight: 2,
+            fillColor: '#d63031',
+            fillOpacity: 0.1
+        },
+        onEachFeature: function(feature, layer) {
+            const name = feature.properties.name || 'Kecamatan';
+            layer.bindTooltip(`Kecamatan: ${name}`, { direction: 'center', className: 'map-tooltip' });
+            
+            layer.on({
+                mouseover: function(e) {
+                    const l = e.target;
+                    l.setStyle({
+                        fillOpacity: 0.35,
+                        weight: 3
+                    });
+                },
+                mouseout: function(e) {
+                    kecamatanLayer.resetStyle(e.target);
+                },
+                click: function(e) {
+                    // Zoom to Kecamatan
+                    mainMap.fitBounds(e.target.getBounds());
+                    
+                    // Render Kelurahan for this Kecamatan
+                    drillDownToKelurahan(feature, e.target);
+                }
+            });
+        }
+    }).addTo(mainMap);
+
+    mainMap.fitBounds(kecamatanLayer.getBounds());
+    
+    document.getElementById('legendKecamatan').innerHTML = `
+        <span style="display: inline-block; width: 24px; height: 12px; border: 2px solid #d63031; background: rgba(214, 48, 49, 0.1); border-radius: 3px;"></span>
+        <span>Batas Kecamatan (Klik poligon untuk memunculkan Kelurahan)</span>
+    `;
+}
+
+function drillDownToKelurahan(kecFeature, layer) {
+    if (kelurahanLayer) {
+        mainMap.removeLayer(kelurahanLayer);
+    }
+    if (kecamatanLayer) {
+        mainMap.removeLayer(kecamatanLayer);
+    }
+
+    document.getElementById('btnResetMap').style.display = 'inline-block';
+
+    // Highlight just the boundary of the clicked Kecamatan
+    kecamatanLayer = L.geoJSON(kecFeature, {
+        style: {
+            color: '#d63031',
+            weight: 3,
+            fillColor: 'transparent',
+            interactive: false
+        }
+    }).addTo(mainMap);
+
+    // Use turf to find kelurahan that are inside the clicked kecamatan
+    // We use centroid to check if a kelurahan is inside the kecamatan
+    const kelurahanInKecamatan = {
+        type: "FeatureCollection",
+        features: geoKelurahanData.features.filter(kelFeature => {
+            try {
+                // Get centroid of kelurahan
+                const center = turf.centroid(kelFeature);
+                // Check if centroid is inside the clicked kecamatan polygon
+                return turf.booleanPointInPolygon(center, kecFeature);
+            } catch(e) {
+                // Fallback for tricky multipolygons
+                return false;
+            }
+        })
+    };
+
+    kelurahanLayer = L.geoJSON(kelurahanInKecamatan, {
+        style: {
+            color: '#94a3b8',
+            weight: 1.5,
+            fillColor: '#3b82f6',
+            fillOpacity: 0.2
+        },
+        onEachFeature: function(feature, l) {
+            const name = feature.properties.name || 'Kelurahan';
+            l.bindTooltip(`Kelurahan: ${name}`, { direction: 'center', className: 'map-tooltip' });
+            
+            l.on({
+                mouseover: function(e) {
+                    e.target.setStyle({
+                        fillOpacity: 0.4,
+                        weight: 2,
+                        color: '#3b82f6'
+                    });
+                },
+                mouseout: function(e) {
+                    kelurahanLayer.resetStyle(e.target);
+                }
+            });
+        }
+    }).addTo(mainMap);
+
+    const name = kecFeature.properties.name || '';
+    document.getElementById('legendKecamatan').innerHTML = `
+        <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+            <div style="display: flex; align-items: center; gap: 0.6rem;">
+                <span style="display: inline-block; width: 24px; height: 12px; border: 2.5px solid #d63031; background: transparent; border-radius: 3px;"></span>
+                <span>Batas Kecamatan ${name}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.6rem;">
+                <span style="display: inline-block; width: 24px; height: 12px; border: 1.5px solid #94a3b8; background: rgba(59, 130, 246, 0.2); border-radius: 3px;"></span>
+                <span>Kelurahan di dalam ${name}</span>
+            </div>
+        </div>
+    `;
+}
+
+window.resetMainMap = function() {
+    renderKecamatanLayer();
+};
